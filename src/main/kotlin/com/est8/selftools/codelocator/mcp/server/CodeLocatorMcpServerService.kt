@@ -203,6 +203,129 @@ class CodeLocatorMcpServerService : CodeLocatorMcpBridgeFacade {
         )
     }
 
+    override fun resolveJump(projectPath: String?, memAddr: String?): ResolveJumpResult {
+        val check = checkEnabled() ?: checkInstalled() ?: checkProject(projectPath)
+        if (check != null) return ResolveJumpResult(ok = false, error = check)
+
+        val activity = resolveActivity(projectPath)
+            ?: return ResolveJumpResult(ok = false, error = "No activity data. Run codelocator_grab first.")
+
+        val project = resolveProject(projectPath)
+        val activityOpenJump = CodeLocatorBridge.readActivityOpenJumpInfo(activity)
+
+        if (memAddr.isNullOrBlank()) {
+            return ResolveJumpResult(
+                ok = true,
+                projectName = project?.name,
+                activityOpenJump = activityOpenJump?.toJumpInfoItem(),
+            )
+        }
+
+        val view = CodeLocatorBridge.findViewByMemAddr(activity, memAddr)
+            ?: return ResolveJumpResult(ok = false, error = "View with memAddr=$memAddr not found.")
+
+        val jumps = CodeLocatorBridge.readViewJumpInfo(view)
+        return ResolveJumpResult(
+            ok = true,
+            projectName = project?.name,
+            clickJumps = jumps.clickJumps.map { it.toJumpInfoItem() },
+            touchJumps = jumps.touchJumps.map { it.toJumpInfoItem() },
+            xmlJump = jumps.xmlJump?.toJumpInfoItem(),
+            viewHolderClassName = jumps.viewHolderClassName,
+            activityOpenJump = activityOpenJump?.toJumpInfoItem(),
+        )
+    }
+
+    override fun markView(projectPath: String?, memAddr: String, colorHex: String): MarkViewResult {
+        val check = checkEnabled() ?: checkInstalled() ?: checkProject(projectPath)
+        if (check != null) return MarkViewResult(ok = false, error = check)
+
+        val activity = resolveActivity(projectPath)
+            ?: return MarkViewResult(ok = false, error = "No activity data. Run codelocator_grab first.")
+        val view = CodeLocatorBridge.findViewByMemAddr(activity, memAddr)
+            ?: return MarkViewResult(ok = false, error = "View with memAddr=$memAddr not found.")
+        val window = resolveWindow(projectPath)
+            ?: return MarkViewResult(ok = false, error = "CodeLocator window not available.")
+
+        return try {
+            ApplicationManager.getApplication().invokeAndWait {
+                CodeLocatorBridge.markView(window, view, colorHex)
+            }
+            MarkViewResult(ok = true, memAddr = memAddr, colorHex = colorHex)
+        } catch (e: Exception) {
+            log.warn("markView failed memAddr=$memAddr", e)
+            MarkViewResult(ok = false, error = e.message)
+        }
+    }
+
+    override fun clearMark(projectPath: String?, memAddr: String?): ClearMarkResult {
+        val check = checkEnabled() ?: checkInstalled() ?: checkProject(projectPath)
+        if (check != null) return ClearMarkResult(ok = false, error = check)
+
+        val window = resolveWindow(projectPath)
+            ?: return ClearMarkResult(ok = false, error = "CodeLocator window not available.")
+
+        val view = if (memAddr != null) {
+            val activity = resolveActivity(projectPath)
+                ?: return ClearMarkResult(ok = false, error = "No activity data. Run codelocator_grab first.")
+            CodeLocatorBridge.findViewByMemAddr(activity, memAddr)
+                ?: return ClearMarkResult(ok = false, error = "View with memAddr=$memAddr not found.")
+        } else null
+
+        return try {
+            ApplicationManager.getApplication().invokeAndWait {
+                CodeLocatorBridge.clearMark(window, view)
+            }
+            ClearMarkResult(ok = true, memAddr = memAddr, clearedAll = memAddr == null)
+        } catch (e: Exception) {
+            log.warn("clearMark failed", e)
+            ClearMarkResult(ok = false, error = e.message)
+        }
+    }
+
+    override fun editView(projectPath: String?, memAddr: String, visibility: String?, text: String?): EditViewResult {
+        val check = checkEnabled() ?: checkInstalled() ?: checkProject(projectPath)
+        if (check != null) return EditViewResult(ok = false, error = check)
+        if (visibility == null && text == null)
+            return EditViewResult(ok = false, error = "Provide at least one of: visibility, text.")
+
+        val activity = resolveActivity(projectPath)
+            ?: return EditViewResult(ok = false, error = "No activity data. Run codelocator_grab first.")
+        val view = CodeLocatorBridge.findViewByMemAddr(activity, memAddr)
+            ?: return EditViewResult(ok = false, error = "View with memAddr=$memAddr not found.")
+        val project = resolveProject(projectPath)
+            ?: return EditViewResult(ok = false, error = "Unable to resolve project.")
+
+        return try {
+            CodeLocatorBridge.editView(project, view, visibility, text)
+            EditViewResult(ok = true, memAddr = memAddr, visibility = visibility, text = text,
+                message = "Edit command sent to device.")
+        } catch (e: Exception) {
+            log.warn("editView failed memAddr=$memAddr", e)
+            EditViewResult(ok = false, error = e.message)
+        }
+    }
+
+    override fun finishActivity(projectPath: String?): FinishActivityResult {
+        val check = checkEnabled() ?: checkInstalled() ?: checkProject(projectPath)
+        if (check != null) return FinishActivityResult(ok = false, error = check)
+
+        val activity = resolveActivity(projectPath)
+            ?: return FinishActivityResult(ok = false, error = "No activity data. Run codelocator_grab first.")
+        val activityData = CodeLocatorBridge.readActivityInfo(activity)
+        val project = resolveProject(projectPath)
+            ?: return FinishActivityResult(ok = false, error = "Unable to resolve project.")
+
+        return try {
+            CodeLocatorBridge.finishActivity(project, activity)
+            FinishActivityResult(ok = true, activityMemAddr = activityData.memAddr,
+                message = "Finish command sent to device.")
+        } catch (e: Exception) {
+            log.warn("finishActivity failed", e)
+            FinishActivityResult(ok = false, error = e.message)
+        }
+    }
+
     // ── precondition checks (return error string or null) ──
 
     private fun checkEnabled(): String? =
@@ -291,6 +414,13 @@ class CodeLocatorMcpServerService : CodeLocatorMcpBridgeFacade {
     private fun CodeLocatorBridge.ExtraNodeData.toExtraInfoNode(): ExtraInfoNode = ExtraInfoNode(
         tag = tag, showType = showType, displayText = displayText,
         children = children.map { it.toExtraInfoNode() },
+    )
+
+    private fun CodeLocatorBridge.JumpInfoData.toJumpInfoItem(): JumpInfoItem = JumpInfoItem(
+        fileName = fileName,
+        lineCount = lineCount,
+        id = id,
+        isViewBinding = isViewBinding,
     )
 
     companion object {

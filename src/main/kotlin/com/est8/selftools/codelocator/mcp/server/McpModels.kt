@@ -197,6 +197,69 @@ data class FileTreeResult(
     val rootFile: FileNode? = null,
 )
 
+// ── jump info ──
+
+@Serializable
+data class JumpInfoItem(
+    val fileName: String? = null,
+    val lineCount: Int = -1,
+    val id: String? = null,
+    val isViewBinding: Boolean = false,
+)
+
+@Serializable
+data class ResolveJumpResult(
+    val ok: Boolean,
+    val error: String? = null,
+    val projectName: String? = null,
+    /** click listener jump targets (from WView.clickJumpInfo) */
+    val clickJumps: List<JumpInfoItem> = emptyList(),
+    /** touch listener jump targets (from WView.touchJumpInfo) */
+    val touchJumps: List<JumpInfoItem> = emptyList(),
+    /** XML layout file (from WView.xmlJumpInfo) */
+    val xmlJump: JumpInfoItem? = null,
+    /** ViewHolder class name (from WView.viewHolderTag — class name string, not JumpInfo) */
+    val viewHolderClassName: String? = null,
+    /** Activity open-site jump target (from WActivity.openActivityJumpInfo) */
+    val activityOpenJump: JumpInfoItem? = null,
+)
+
+// ── view interaction (side-effecting) ──
+
+@Serializable
+data class MarkViewResult(
+    val ok: Boolean,
+    val error: String? = null,
+    val memAddr: String? = null,
+    val colorHex: String? = null,
+)
+
+@Serializable
+data class ClearMarkResult(
+    val ok: Boolean,
+    val error: String? = null,
+    val memAddr: String? = null,
+    val clearedAll: Boolean = false,
+)
+
+@Serializable
+data class EditViewResult(
+    val ok: Boolean,
+    val error: String? = null,
+    val memAddr: String? = null,
+    val visibility: String? = null,
+    val text: String? = null,
+    val message: String? = null,
+)
+
+@Serializable
+data class FinishActivityResult(
+    val ok: Boolean,
+    val error: String? = null,
+    val activityMemAddr: String? = null,
+    val message: String? = null,
+)
+
 // ── extra info ──
 
 @Serializable

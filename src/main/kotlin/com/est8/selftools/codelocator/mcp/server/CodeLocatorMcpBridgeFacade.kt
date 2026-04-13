@@ -11,4 +11,9 @@ interface CodeLocatorMcpBridgeFacade {
     fun getFragmentTree(projectPath: String?): FragmentTreeResult
     fun getFileTree(projectPath: String?, maxDepth: Int): FileTreeResult
     fun getExtraInfo(projectPath: String?, tag: String?): ExtraInfoResult
+    fun resolveJump(projectPath: String?, memAddr: String?): ResolveJumpResult
+    fun markView(projectPath: String?, memAddr: String, colorHex: String): MarkViewResult
+    fun clearMark(projectPath: String?, memAddr: String?): ClearMarkResult
+    fun editView(projectPath: String?, memAddr: String, visibility: String?, text: String?): EditViewResult
+    fun finishActivity(projectPath: String?): FinishActivityResult
 }

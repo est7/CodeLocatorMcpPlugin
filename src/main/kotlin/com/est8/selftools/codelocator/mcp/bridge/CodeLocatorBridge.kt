@@ -29,6 +29,18 @@ object CodeLocatorBridge {
     private const val CLS_EXTRA_INFO = "com.bytedance.tools.codelocator.model.ExtraInfo"
     private const val CLS_EXTRA_ACTION = "com.bytedance.tools.codelocator.model.ExtraAction"
     private const val CLS_JUMP_INFO = "com.bytedance.tools.codelocator.model.JumpInfo"
+    private const val CLS_DEVICE_MANAGER = "com.bytedance.tools.codelocator.device.DeviceManager"
+    private const val CLS_ADB_COMMAND = "com.bytedance.tools.codelocator.device.action.AdbCommand"
+    private const val CLS_BROADCAST_ACTION = "com.bytedance.tools.codelocator.device.action.BroadcastAction"
+    private const val CLS_OPERATE_RESPONSE = "com.bytedance.tools.codelocator.response.OperateResponse"
+    private const val CLS_EDIT_VIEW_BUILDER = "com.bytedance.tools.codelocator.model.EditViewBuilder"
+    private const val CLS_EDIT_ACTIVITY_BUILDER = "com.bytedance.tools.codelocator.model.EditActivityBuilder"
+    private const val CLS_EDIT_FLAG_MODEL = "com.bytedance.tools.codelocator.model.EditFlagModel"
+    private const val CLS_EDIT_TEXT_MODEL = "com.bytedance.tools.codelocator.model.EditTextModel"
+    private const val CLS_FINISH_ACTIVITY_MODEL = "com.bytedance.tools.codelocator.model.FinishActivityModel"
+    private const val CLS_ADB_ACTION = "com.bytedance.tools.codelocator.device.action.AdbAction"
+    private const val ACTION_CHANGE_VIEW_INFO = "com.bytedance.tools.codelocator.action_change_view_info"
+    private const val KEY_CHANGE_VIEW = "codeLocator_change_view"
 
     // ========== plugin detection ==========
 
@@ -446,6 +458,178 @@ object CodeLocatorBridge {
             childCount = childList.size,
             children = childNodes,
         )
+    }
+
+    // ========== jump info ==========
+
+    data class JumpInfoData(
+        val fileName: String?,
+        val lineCount: Int,
+        val id: String?,
+        val isViewBinding: Boolean,
+    )
+
+    /** Reads structured JumpInfo fields from a WView and the current WActivity. */
+    fun readViewJumpInfo(view: Any): ViewJumpData {
+        val clickList = callGetter(view, "getClickJumpInfo") as? List<*> ?: emptyList<Any>()
+        val touchList = callGetter(view, "getTouchJumpInfo") as? List<*> ?: emptyList<Any>()
+        val xmlJump = callGetter(view, "getXmlJumpInfo")
+        val viewHolderTag = callGetterString(view, "getViewHolderTag")
+        return ViewJumpData(
+            clickJumps = clickList.mapNotNull { if (it != null) readJumpInfo(it) else null },
+            touchJumps = touchList.mapNotNull { if (it != null) readJumpInfo(it) else null },
+            xmlJump = xmlJump?.let { readJumpInfo(it) },
+            viewHolderClassName = viewHolderTag,
+        )
+    }
+
+    data class ViewJumpData(
+        val clickJumps: List<JumpInfoData>,
+        val touchJumps: List<JumpInfoData>,
+        val xmlJump: JumpInfoData?,
+        val viewHolderClassName: String?,
+    )
+
+    /** Reads the Activity open-site JumpInfo from a WActivity. */
+    fun readActivityOpenJumpInfo(activity: Any): JumpInfoData? {
+        val jumpInfo = callGetter(activity, "getOpenActivityJumpInfo") ?: return null
+        return readJumpInfo(jumpInfo)
+    }
+
+    private fun readJumpInfo(jumpInfo: Any): JumpInfoData = JumpInfoData(
+        fileName = callGetterString(jumpInfo, "getFileName"),
+        lineCount = callGetterInt(jumpInfo, "getLineCount"),
+        id = callGetterString(jumpInfo, "getId"),
+        isViewBinding = callGetterBool(jumpInfo, "isIsViewBinding"),
+    )
+
+    // ========== view interaction ==========
+
+    /**
+     * Mark a view with a color hex string (e.g. "#FF0000") in the IDE ScreenPanel.
+     * Pure in-IDE operation, no ADB required.
+     */
+    fun markView(window: Any, view: Any, colorHex: String) {
+        val screenPanel = getScreenPanel(window)
+            ?: throw BridgeReflectionException("ScreenPanel not available")
+        val color = parseColor(colorHex)
+        val markMethod = screenPanel.javaClass.getMethod("markView",
+            Class.forName(CLS_W_VIEW), java.awt.Color::class.java)
+        markMethod.invoke(screenPanel, view, color)
+    }
+
+    /**
+     * Clear marks — pass view to clear one, null to clear all.
+     * Pure in-IDE operation, no ADB required.
+     */
+    fun clearMark(window: Any, view: Any?) {
+        val screenPanel = getScreenPanel(window)
+            ?: throw BridgeReflectionException("ScreenPanel not available")
+        val clearMethod = screenPanel.javaClass.getMethod("clearMark", Class.forName(CLS_W_VIEW))
+        clearMethod.invoke(screenPanel, view)
+    }
+
+    /**
+     * Edit view properties on device via ADB broadcast.
+     * visibility: "V"=VISIBLE, "I"=INVISIBLE, "G"=GONE
+     * text: new text string (only applies to TextView subclasses on device)
+     */
+    fun editView(project: Any, view: Any, visibility: String?, text: String?) {
+        val editViewBuilderClass = Class.forName(CLS_EDIT_VIEW_BUILDER)
+        val wViewClass = Class.forName(CLS_W_VIEW)
+        val builder = editViewBuilderClass.getConstructor(wViewClass).newInstance(view)
+        val editMethod = editViewBuilderClass.getMethod("edit",
+            Class.forName("com.bytedance.tools.codelocator.model.EditModel"))
+
+        if (visibility != null) {
+            val flagModel = buildFlagModel(visibility)
+            editMethod.invoke(builder, flagModel)
+        }
+        if (text != null) {
+            val textModelClass = Class.forName(CLS_EDIT_TEXT_MODEL)
+            val textModel = textModelClass.getConstructor(String::class.java).newInstance(text)
+            editMethod.invoke(builder, textModel)
+        }
+
+        val editCommand = editViewBuilderClass.getMethod("builderEditCommand").invoke(builder) as String
+        sendChangeViewBroadcast(project, editCommand)
+    }
+
+    /**
+     * Finish (close) the current activity on device via ADB broadcast.
+     */
+    fun finishActivity(project: Any, activity: Any) {
+        val editActivityBuilderClass = Class.forName(CLS_EDIT_ACTIVITY_BUILDER)
+        val wActivityClass = Class.forName(CLS_W_ACTIVITY)
+        val builder = editActivityBuilderClass.getConstructor(wActivityClass).newInstance(activity)
+        val finishModel = Class.forName(CLS_FINISH_ACTIVITY_MODEL).getConstructor().newInstance()
+        editActivityBuilderClass.getMethod("edit",
+            Class.forName("com.bytedance.tools.codelocator.model.EditModel")).invoke(builder, finishModel)
+        val editCommand = editActivityBuilderClass.getMethod("builderEditCommand").invoke(builder) as String
+        sendChangeViewBroadcast(project, editCommand)
+    }
+
+    private fun buildFlagModel(visibility: String): Any {
+        // EditFlagModel(flag: Int, type: String)
+        // VISIBLE=0, INVISIBLE=4, GONE=8; type constant reuses EditType values
+        val flag = when (visibility.uppercase()) {
+            "V", "VISIBLE" -> 0
+            "I", "INVISIBLE" -> 4
+            "G", "GONE" -> 8
+            else -> throw BridgeReflectionException("Unknown visibility: $visibility. Use V/I/G")
+        }
+        val flagModelClass = Class.forName(CLS_EDIT_FLAG_MODEL)
+        // EditFlagModel companion VISIBILITY_MASK="VF"; second arg selects flag type
+        return flagModelClass.getConstructor(Int::class.javaPrimitiveType, String::class.java)
+            .newInstance(flag, "VF")
+    }
+
+    private fun sendChangeViewBroadcast(project: Any, editCommand: String) {
+        val broadcastActionClass = Class.forName(CLS_BROADCAST_ACTION)
+        val broadcastAction = broadcastActionClass
+            .getConstructor(String::class.java).newInstance(ACTION_CHANGE_VIEW_INFO)
+        // args(String, String) → returns BroadcastAction
+        broadcastActionClass.getMethod("args", String::class.java, String::class.java)
+            .invoke(broadcastAction, KEY_CHANGE_VIEW, editCommand)
+
+        val adbCommandClass = Class.forName(CLS_ADB_COMMAND)
+        val adbActionClass = Class.forName("com.bytedance.tools.codelocator.device.action.AdbAction")
+        val adbCommand = adbCommandClass.getConstructor(adbActionClass).newInstance(broadcastAction)
+
+        val operateResponseClass = Class.forName(CLS_OPERATE_RESPONSE)
+        val deviceManagerClass = Class.forName(CLS_DEVICE_MANAGER)
+        val executeCmd = deviceManagerClass.getMethod("executeCmd",
+            com.intellij.openapi.project.Project::class.java,
+            adbCommandClass, Class::class.java)
+        val response = executeCmd.invoke(null, project, adbCommand, operateResponseClass)
+            ?: throw BridgeReflectionException("executeCmd returned null — no ADB device?")
+
+        // Check for error in OperateResponse.data (ResultData)
+        val resultData = response.javaClass.getMethod("getData").invoke(response) ?: return
+        val errorMsg = resultData.javaClass.getMethod("getResult", String::class.java)
+            .invoke(resultData, "Error") as? String
+        if (errorMsg != null) {
+            throw BridgeReflectionException("Device returned error: $errorMsg")
+        }
+    }
+
+    private fun getScreenPanel(window: Any): Any? {
+        val rootPanel = callGetter(window, "getRootPanel") ?: return null
+        val mainPanel = callGetter(rootPanel, "getMainPanel") ?: return null
+        return try {
+            mainPanel.javaClass.getField("screenPanel").get(mainPanel)
+        } catch (_: NoSuchFieldException) {
+            callGetter(mainPanel, "getScreenPanel")
+        }
+    }
+
+    private fun parseColor(colorHex: String): java.awt.Color {
+        val hex = colorHex.trimStart('#')
+        return when (hex.length) {
+            6 -> java.awt.Color(hex.toInt(16) or (0xFF shl 24), true)
+            8 -> java.awt.Color(hex.toInt(16), true)
+            else -> throw BridgeReflectionException("Invalid color hex: $colorHex. Use #RRGGBB or #AARRGGBB")
+        }
     }
 
     // ========== extra info ==========

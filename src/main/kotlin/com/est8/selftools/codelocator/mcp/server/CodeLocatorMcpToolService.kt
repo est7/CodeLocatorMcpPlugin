@@ -41,4 +41,19 @@ class CodeLocatorMcpToolService(
 
     fun getExtraInfo(projectPath: String?, tag: String?): ExtraInfoResult =
         facade.getExtraInfo(projectPath, tag)
+
+    fun resolveJump(projectPath: String?, memAddr: String?): ResolveJumpResult =
+        facade.resolveJump(projectPath, memAddr)
+
+    fun markView(projectPath: String?, memAddr: String, colorHex: String): MarkViewResult =
+        facade.markView(projectPath, memAddr, colorHex)
+
+    fun clearMark(projectPath: String?, memAddr: String?): ClearMarkResult =
+        facade.clearMark(projectPath, memAddr)
+
+    fun editView(projectPath: String?, memAddr: String, visibility: String?, text: String?): EditViewResult =
+        facade.editView(projectPath, memAddr, visibility, text)
+
+    fun finishActivity(projectPath: String?): FinishActivityResult =
+        facade.finishActivity(projectPath)
 }

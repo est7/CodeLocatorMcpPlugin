@@ -219,6 +219,158 @@ class CodeLocatorMcpToolServiceTest {
         assertTrue(result.extras.isEmpty())
     }
 
+    // ── resolveJump ──
+
+    @Test
+    fun `resolveJump with memAddr returns click touch xml viewHolder jumps`() {
+        val service = serviceWith(
+            resolveJump = ResolveJumpResult(
+                ok = true,
+                projectName = "Demo",
+                clickJumps = listOf(JumpInfoItem(fileName = "MainActivity.kt", lineCount = 42)),
+                touchJumps = listOf(JumpInfoItem(fileName = "TouchHandler.kt", lineCount = 10)),
+                xmlJump = JumpInfoItem(fileName = "fragment_main.xml"),
+                viewHolderClassName = "com.example.ItemViewHolder",
+                activityOpenJump = JumpInfoItem(fileName = "NavUtil.kt", lineCount = 88),
+            ),
+        )
+        val result = service.resolveJump(null, "0xA1B2")
+        assertTrue(result.ok)
+        assertEquals(1, result.clickJumps.size)
+        assertEquals("MainActivity.kt", result.clickJumps[0].fileName)
+        assertEquals(42, result.clickJumps[0].lineCount)
+        assertEquals(1, result.touchJumps.size)
+        assertEquals("TouchHandler.kt", result.touchJumps[0].fileName)
+        assertNotNull(result.xmlJump)
+        assertEquals("fragment_main.xml", result.xmlJump!!.fileName)
+        assertEquals("com.example.ItemViewHolder", result.viewHolderClassName)
+        assertNotNull(result.activityOpenJump)
+        assertEquals(88, result.activityOpenJump!!.lineCount)
+    }
+
+    @Test
+    fun `resolveJump without memAddr returns only activityOpenJump`() {
+        val service = serviceWith(
+            resolveJump = ResolveJumpResult(
+                ok = true,
+                activityOpenJump = JumpInfoItem(fileName = "HomeActivity.kt", lineCount = 55),
+            ),
+        )
+        val result = service.resolveJump(null, null)
+        assertTrue(result.ok)
+        assertTrue(result.clickJumps.isEmpty())
+        assertNull(result.xmlJump)
+        assertNull(result.viewHolderClassName)
+        assertNotNull(result.activityOpenJump)
+        assertEquals("HomeActivity.kt", result.activityOpenJump!!.fileName)
+    }
+
+    @Test
+    fun `resolveJump returns error when facade returns error`() {
+        val service = serviceWith(resolveJump = ResolveJumpResult(ok = false, error = "No activity data. Run codelocator_grab first."))
+        val result = service.resolveJump(null, "0xDEAD")
+        assertFalse(result.ok)
+        assertEquals("No activity data. Run codelocator_grab first.", result.error)
+        assertTrue(result.clickJumps.isEmpty())
+    }
+
+    // ── markView ──
+
+    @Test
+    fun `markView returns ok with memAddr and color`() {
+        val service = serviceWith(
+            markView = MarkViewResult(ok = true, memAddr = "0xA1", colorHex = "#FF0000"),
+        )
+        val result = service.markView(null, "0xA1", "#FF0000")
+        assertTrue(result.ok)
+        assertEquals("0xA1", result.memAddr)
+        assertEquals("#FF0000", result.colorHex)
+    }
+
+    @Test
+    fun `markView returns error when view not found`() {
+        val service = serviceWith(markView = MarkViewResult(ok = false, error = "View not found."))
+        val result = service.markView(null, "0xDEAD", "#FF0000")
+        assertFalse(result.ok)
+        assertNotNull(result.error)
+    }
+
+    // ── clearMark ──
+
+    @Test
+    fun `clearMark with memAddr clears single view`() {
+        val service = serviceWith(clearMark = ClearMarkResult(ok = true, memAddr = "0xA1", clearedAll = false))
+        val result = service.clearMark(null, "0xA1")
+        assertTrue(result.ok)
+        assertFalse(result.clearedAll)
+        assertEquals("0xA1", result.memAddr)
+    }
+
+    @Test
+    fun `clearMark without memAddr clears all marks`() {
+        val service = serviceWith(clearMark = ClearMarkResult(ok = true, clearedAll = true))
+        val result = service.clearMark(null, null)
+        assertTrue(result.ok)
+        assertTrue(result.clearedAll)
+        assertNull(result.memAddr)
+    }
+
+    // ── editView ──
+
+    @Test
+    fun `editView sends visibility change`() {
+        val service = serviceWith(
+            editView = EditViewResult(ok = true, memAddr = "0xB1", visibility = "G",
+                message = "Edit command sent to device."),
+        )
+        val result = service.editView(null, "0xB1", "G", null)
+        assertTrue(result.ok)
+        assertEquals("G", result.visibility)
+        assertNull(result.text)
+    }
+
+    @Test
+    fun `editView sends text change`() {
+        val service = serviceWith(
+            editView = EditViewResult(ok = true, memAddr = "0xB2", text = "Hello",
+                message = "Edit command sent to device."),
+        )
+        val result = service.editView(null, "0xB2", null, "Hello")
+        assertTrue(result.ok)
+        assertEquals("Hello", result.text)
+    }
+
+    @Test
+    fun `editView returns error when facade returns error`() {
+        val service = serviceWith(editView = EditViewResult(ok = false, error = "No ADB device."))
+        val result = service.editView(null, "0xB3", "V", null)
+        assertFalse(result.ok)
+        assertEquals("No ADB device.", result.error)
+    }
+
+    // ── finishActivity ──
+
+    @Test
+    fun `finishActivity returns ok with activityMemAddr`() {
+        val service = serviceWith(
+            finishActivity = FinishActivityResult(ok = true, activityMemAddr = "0xC1",
+                message = "Finish command sent to device."),
+        )
+        val result = service.finishActivity(null)
+        assertTrue(result.ok)
+        assertEquals("0xC1", result.activityMemAddr)
+        assertNotNull(result.message)
+    }
+
+    @Test
+    fun `finishActivity returns error when no grab data`() {
+        val service = serviceWith(finishActivity = FinishActivityResult(ok = false,
+            error = "No activity data. Run codelocator_grab first."))
+        val result = service.finishActivity(null)
+        assertFalse(result.ok)
+        assertNotNull(result.error)
+    }
+
     // ── helpers ──
 
     private fun snapshot(
@@ -238,9 +390,15 @@ class CodeLocatorMcpToolServiceTest {
         fragmentTree: FragmentTreeResult = FragmentTreeResult(ok = false, error = "not configured"),
         fileTree: FileTreeResult = FileTreeResult(ok = false, error = "not configured"),
         extraInfo: ExtraInfoResult = ExtraInfoResult(ok = false, error = "not configured"),
+        resolveJump: ResolveJumpResult = ResolveJumpResult(ok = false, error = "not configured"),
+        markView: MarkViewResult = MarkViewResult(ok = false, error = "not configured"),
+        clearMark: ClearMarkResult = ClearMarkResult(ok = false, error = "not configured"),
+        editView: EditViewResult = EditViewResult(ok = false, error = "not configured"),
+        finishActivity: FinishActivityResult = FinishActivityResult(ok = false, error = "not configured"),
     ) = CodeLocatorMcpToolService(
         FakeBridgeFacade(snapshot, grabResponse, appInfo, activityInfo, viewTree,
-            findView, viewDetail, fragmentTree, fileTree, extraInfo),
+            findView, viewDetail, fragmentTree, fileTree, extraInfo, resolveJump,
+            markView, clearMark, editView, finishActivity),
     )
 
     private class FakeBridgeFacade(
@@ -254,6 +412,11 @@ class CodeLocatorMcpToolServiceTest {
         private val fragmentTree: FragmentTreeResult = FragmentTreeResult(ok = false),
         private val fileTree: FileTreeResult = FileTreeResult(ok = false),
         private val extraInfo: ExtraInfoResult = ExtraInfoResult(ok = false),
+        private val resolveJump: ResolveJumpResult = ResolveJumpResult(ok = false),
+        private val markView: MarkViewResult = MarkViewResult(ok = false),
+        private val clearMark: ClearMarkResult = ClearMarkResult(ok = false),
+        private val editView: EditViewResult = EditViewResult(ok = false),
+        private val finishActivity: FinishActivityResult = FinishActivityResult(ok = false),
     ) : CodeLocatorMcpBridgeFacade {
         var lastGrabProjectPath: String? = null
         var lastGrabStopAnim: Boolean? = null
@@ -274,5 +437,10 @@ class CodeLocatorMcpToolServiceTest {
         override fun getFragmentTree(projectPath: String?): FragmentTreeResult = fragmentTree
         override fun getFileTree(projectPath: String?, maxDepth: Int): FileTreeResult = fileTree
         override fun getExtraInfo(projectPath: String?, tag: String?): ExtraInfoResult = extraInfo
+        override fun resolveJump(projectPath: String?, memAddr: String?): ResolveJumpResult = resolveJump
+        override fun markView(projectPath: String?, memAddr: String, colorHex: String): MarkViewResult = markView
+        override fun clearMark(projectPath: String?, memAddr: String?): ClearMarkResult = clearMark
+        override fun editView(projectPath: String?, memAddr: String, visibility: String?, text: String?): EditViewResult = editView
+        override fun finishActivity(projectPath: String?): FinishActivityResult = finishActivity
     }
 }
