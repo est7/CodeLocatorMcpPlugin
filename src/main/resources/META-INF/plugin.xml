@@ -1,0 +1,28 @@
+<idea-plugin>
+    <id>com.est8.selftools.codelocator.mcp</id>
+    <name>CodeLocator MCP</name>
+    <vendor email="est8@example.com">est8</vendor>
+
+    <description><![CDATA[
+    Companion plugin for MCP integration with CodeLocator. It adds a dedicated Settings page and exposes CodeLocator tools through the JetBrains MCP Server plugin without modifying the upstream CodeLocator plugin.
+    ]]></description>
+
+    <depends>com.intellij.modules.platform</depends>
+    <depends>com.intellij.mcpServer</depends>
+    <depends optional="true">com.bytedance.tools.codelocator</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <applicationService serviceImplementation="com.est8.selftools.codelocator.mcp.settings.CodeLocatorMcpSettings"/>
+        <applicationService serviceImplementation="com.est8.selftools.codelocator.mcp.server.CodeLocatorMcpServerService"/>
+        <postStartupActivity implementation="com.est8.selftools.codelocator.mcp.startup.CodeLocatorMcpStartupActivity"/>
+        <applicationConfigurable
+                id="com.est8.selftools.codelocator.mcp.settings"
+                displayName="CodeLocator MCP"
+                parentId="tools"
+                instance="com.est8.selftools.codelocator.mcp.settings.CodeLocatorMcpSettingsConfigurable"/>
+    </extensions>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <mcpServer.mcpToolset implementation="com.est8.selftools.codelocator.mcp.server.CodeLocatorMcpToolset"/>
+    </extensions>
+</idea-plugin>
